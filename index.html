@@ -353,11 +353,12 @@ function cleanImport(t){t=String(t||"").replace(/^\uFEFF/,"");
 function parseImport(txt){txt=cleanImport(txt);
   const out={name:"",goalText:"",b1:"",b2:"",islands:[],errors:[],stageNames:[]};let cur=null,stg=0;
   const SEC={grundlagen:"route",route:"route",pflicht:"route","wahlpflicht 1":"wp1","weg 1":"wp1",wp1:"wp1","wahlpflicht 2":"wp2","weg 2":"wp2",wp2:"wp2",sprinter:"sprint",sprint:"sprint",abstecher:"sprint"};
-  const ART={code:"code","code-insel":"code",vergleich:"compare",vergleichen:"compare","vergleichs-insel":"compare",lehrkraft:"teacher","lehrkraft-insel":"teacher",gemischt:"mixed","gemischte insel":"mixed","code+vergleich":"mixed","code + vergleich":"mixed"};
+  const ART={code:"code","code-insel":"code",vergleich:"compare",vergleichen:"compare","vergleichs-insel":"compare",lehrkraft:"teacher","lehrkraft-insel":"teacher",gemischt:"mixed","gemischte insel":"mixed",abhaken:"check","abhaken-insel":"check",erledigt:"check","code+vergleich":"mixed","code + vergleich":"mixed"};
   String(txt).replace(/```[a-z]*/gi,"").split(/\r?\n/).forEach((raw,n)=>{const line=raw.trim();if(!line||line.startsWith("#"))return;
     const m=line.match(/^([A-Za-zÄÖÜäöüß\-]+(?:\s\d)?)\s*:\s*(.*)$/);
     if(!m){out.errors.push(`Zeile ${n+1} verstehe ich nicht: „${cut(line,40)}“`);return}
     const k=m[1].toLowerCase(),v=m[2].trim();
+    if(k==="sterne"&&!cur){if(/antwort|aufgabe|richtig/i.test(v))out.starMode="perAnswer";return}
     if(k==="abenteuer"){out.name=v;return} if(k==="form"||k==="karte"||k==="kartenform"){if(/kreis/i.test(v))out.layout="circle";return} if(k==="hauptinsel"&&!cur){out.hubName=v;return} if(k==="ziel"||k==="belohnung"){out.goalText=v;return}
     if(k==="weg 1"&&!cur){out.b1=v;return} if(k==="weg 2"&&!cur){out.b2=v;return}
     if(!cur&&k!=="insel"&&!k.startsWith("etappe")&&out.islands.length&&stg){out.errors.push(`Zeile ${n+1}: „${m[1]}“ steht zwischen ETAPPE und der ersten INSEL-Zeile.`);return}
@@ -367,7 +368,7 @@ function parseImport(txt){txt=cleanImport(txt);
     if(k==="sterne"){cur.stars=Math.max(1,Math.min(5,parseInt(v,10)||1))}
     else if(k==="code"){const r=parseCodeText(v);if(r.error){out.errors.push(`Zeile ${n+1}: ${r.error}`)}else{cur.code=r.code;cur.groups=r.groups;if(cur.type!=="mixed")cur.type=cur.cmpText?"mixed":"code"}}
     else if(k==="vergleich"){cur.cmpText=v;if(cur.code&&cur.type!=="teacher")cur.type="mixed"}
-    else if(k==="art"){const t=ART[v.toLowerCase()];if(t)cur.type=t;else out.errors.push(`Zeile ${n+1}: Art „${v}“ kenne ich nicht (Code, Vergleich, Gemischt, Lehrkraft).`)}
+    else if(k==="art"){const t=ART[v.toLowerCase()];if(t)cur.type=t;else out.errors.push(`Zeile ${n+1}: Art „${v}“ kenne ich nicht (Code, Vergleich, Gemischt, Abhaken, Lehrkraft).`)}
     else if(k==="abschnitt"||k==="bereich"){const t=SEC[v.toLowerCase()];if(t)cur.sec=t;else out.errors.push(`Zeile ${n+1}: Abschnitt „${v}“ kenne ich nicht (Grundlagen, Wahlpflicht 1, Wahlpflicht 2, Sprinter).`)}
     else if(k==="kontrolle"){const x=v.toLowerCase();cur.check=/^(ja|an|immer)/.test(x)?"on":/^(nein|aus|nie)/.test(x)?"off":""}
     else if(k==="teile"){cur.parts=Math.max(1,Math.min(16,parseInt(v,10)||1))}
@@ -425,7 +426,7 @@ CODE: 495
 const RATES=[[0,"nie"],[0.1,"etwa jedes 10. Mal"],[1/7,"etwa jedes 7. Mal"],[0.2,"etwa jedes 5. Mal"],[0.25,"etwa jedes 4. Mal"],[1/3,"etwa jedes 3. Mal"],[0.5,"etwa jedes 2. Mal"],[1,"immer"]];
 const sameRate=(x,y)=>x!=null&&x!==""&&Math.abs(+x-+y)<1e-6;
 const rateOptions=(cur,extra)=>(extra?`<option value="" ${cur==null||cur===""?"selected":""}>${extra}</option>`:"")+RATES.map(([v,l])=>`<option value="${v}" ${sameRate(cur,v)?"selected":""}>${l}</option>`).join("");
-function checkEnabled(a,i){if(i.check==="on")return true;if(i.check==="off")return false;if(i.type==="code")return !!a.codeCheck;return i.type==="compare"||i.type==="mixed"}
+function checkEnabled(a,i){if(i.check==="on")return true;if(i.check==="off")return false;if(i.type==="code")return !!a.codeCheck;return i.type==="compare"||i.type==="mixed"||i.type==="check"}
 function rateFor(sid){const c=S.classes.find(x=>x.students.some(s=>s.id===sid));const k=c&&c.students.find(s=>s.id===sid);
   if(k&&k.checkRate!=null&&k.checkRate!=="")return +k.checkRate;if(c&&c.checkRate!=null&&c.checkRate!=="")return +c.checkRate;return +S.checkRate||0}
 const fmtTime=t=>{if(!t)return"";const d=new Date(t),z=n=>String(n).padStart(2,"0");return `${z(d.getDate())}.${z(d.getMonth()+1)}. ${z(d.getHours())}:${z(d.getMinutes())}`};
@@ -445,7 +446,10 @@ function stagesOf(a){const n=Math.max(1,...a.islands.map(stageOf),(a.stageNames|
   for(let k=1;k<=n;k++){const g=s=>a.islands.filter(i=>stageOf(i)===k&&i.sec===s);const L1=g("wp1"),L2=g("wp2");
     out.push({k,name:(a.stageNames||[])[k-1]||"",R:g("route"),L1,L2,SP:g("sprint"),fork:L1.length+L2.length>0})}return out}
 const stageIslands=a=>stagesOf(a).flatMap(st=>[...st.R,...st.L1,...st.L2,...st.SP]);
-const sumStars=l=>l.reduce((t,i)=>t+(+i.stars||0),0);
+const perAnswer=a=>a&&a.starMode==="perAnswer";
+const starMax=(a,i)=>perAnswer(a)&&(i.type==="code"||i.type==="mixed")&&String(i.code||"").length?String(i.code).length:(+i.stars||0);
+const sumStars=(l,a)=>l.reduce((t,i)=>t+starMax(a,i),0);
+const starText=n=>n>5?`★ ${n}`:"★".repeat(n);
 const passed=(sid,aid,iid)=>{const p=peek(sid,aid,iid);return !!(p&&p.done)};
 function stageComplete(a,sid,st,fn){fn=fn||(i=>passed(sid,a.id,i.id));if(!st.R.every(fn))return false;if(!st.fork)return true;
   const c=choiceOf(sid,a.id,st.k);if(!c)return false;return (c===1?st.L1:st.L2).every(fn)}
@@ -474,12 +478,15 @@ function kidTarget(a,sid){if(isCircle(a))return"hub";if(goalReached(a,sid))retur
     const r=st.R.find(i=>!passed(sid,a.id,i.id));if(r)return r.id;if(st.R.length)last=st.R[st.R.length-1].id;
     if(st.fork){const c=choiceOf(sid,a.id,st.k);if(!c)return"fork_"+st.k;const l=(c===1?st.L1:st.L2).find(i=>!passed(sid,a.id,i.id));if(l)return l.id;last="join_"+st.k}}
   return"ziel"}
-const earned=(a,sid,i)=>{const p=peek(sid,a.id,i.id);return p&&p.stars!=null?+p.stars:(+i.stars||0)};
+const earned=(a,sid,i)=>{const p=peek(sid,a.id,i.id);return p&&p.stars!=null?+p.stars:starMax(a,i)};
+function bestCorrect(i,p){const c=String(i.code||"");let best=0;((p&&p.log)||[]).forEach(e=>{if(e.v!=null){let n=0;[...String(e.v)].forEach((d,j)=>{if(c[j]===d)n++});best=Math.max(best,n)}});return best}
 const kidStars=(a,sid)=>a.islands.reduce((t,i)=>t+(isDone(sid,a.id,i.id)?earned(a,sid,i):0),0);
 const solMode=a=>a.solMode||"minus1";
-const solStars=(a,i)=>{const s=+i.stars||0,m=solMode(a);return m==="full"?s:m==="zero"?0:Math.max(1,s-1)};
-function maxStars(a){return stagesOf(a).reduce((t,st)=>t+sumStars(st.R)+Math.max(sumStars(st.L1),sumStars(st.L2))+sumStars(st.SP),0)}
-function pflicht(a){return stagesOf(a).reduce((t,st)=>{let v=sumStars(st.R);if(st.fork){const x=sumStars(st.L1),y=sumStars(st.L2);v+=x&&y?Math.min(x,y):x||y}return t+v},0)}
+const tickMode=a=>a.tickMode||"one";
+const tickStars=(a,i)=>{const m=tickMode(a),s=starMax(a,i);return m==="full"?s:m==="zero"?0:Math.min(1,s)};
+const solStars=(a,i,p)=>{if(perAnswer(a)&&hasCode(i))return bestCorrect(i,p);const s=+i.stars||0,m=solMode(a);return m==="full"?s:m==="zero"?0:Math.max(1,s-1)};
+function maxStars(a){return stagesOf(a).reduce((t,st)=>t+sumStars(st.R,a)+Math.max(sumStars(st.L1,a),sumStars(st.L2,a))+sumStars(st.SP,a),0)}
+function pflicht(a){return stagesOf(a).reduce((t,st)=>{let v=sumStars(st.R,a);if(st.fork){const x=sumStars(st.L1,a),y=sumStars(st.L2,a);v+=x&&y?Math.min(x,y):x||y}return t+v},0)}
 const classSum=(a,c)=>c.students.reduce((t,s)=>t+kidStars(a,s.id),0);
 const classGoal=(a,c)=>Math.max(1,Math.round((+a.goalPerKid||pflicht(a)||1)*c.students.length));
 
@@ -512,7 +519,7 @@ function compass(x,y,r){return `<g transform="translate(${x},${y})" opacity=".55
 
 /* ================= Kreis-Karte ================= */
 const isCircle=a=>a&&a.layout==="circle";
-function islandSvg(i,p,rr,status_,kid,above){
+function islandSvg(i,p,rr,status_,kid,above,ns){if(ns==null)ns=+i.stars||0;
     const seed=hash(i.id);
     const tapA=kid?` class="tap${status_==="closed"?" closed":""}" data-act="isl" data-id="${i.id}" role="button" tabindex="0" aria-label="${esc(i.name)}"`:status_==="closed"?` class="closed"`:"";
     let g=`<g${tapA}><circle cx="${p.x}" cy="${p.y}" r="${rr*1.45}" fill="transparent"/>
@@ -525,7 +532,7 @@ function islandSvg(i,p,rr,status_,kid,above){
     if(status_==="pending")g+=`<g transform="translate(${p.x},${p.y})"><circle r="${rr*.42}" fill="#FBF5E4" stroke="#C2923A" stroke-width="3"/><path d="M${-rr*.18},${-rr*.24} h${rr*.36} l${-rr*.36},${rr*.48} h${rr*.36}z" fill="#C2923A" stroke="#40260F" stroke-width="2"/></g>`;
     if(status_==="fog")g+=`<g filter="url(#fogb)" opacity=".93"><circle cx="${p.x-rr*.45}" cy="${p.y+rr*.1}" r="${rr*.75}" fill="#FBF5E4"/><circle cx="${p.x+rr*.4}" cy="${p.y-rr*.15}" r="${rr*.8}" fill="#FBF5E4"/><circle cx="${p.x}" cy="${p.y+rr*.35}" r="${rr*.7}" fill="#FBF5E4"/></g>`;
     const muted=status_==="fog"?" muted":"";
-    const nm=esc(cut(i.name,p.sp?16:20)),sx="★".repeat(+i.stars||0);
+    const nm=esc(cut(i.name,p.sp?16:20)),sx=starText(ns);
     if(above)g+=`<text x="${p.x}" y="${p.y-rr-30}" text-anchor="middle" class="stx${status_==="done"||!kid?"":" off"}">${sx}</text><text x="${p.x}" y="${p.y-rr-12}" text-anchor="middle" class="lbl${p.sp?" sm":""}${muted}">${nm}</text>`;
     else g+=`<text x="${p.x}" y="${p.y+rr+24}" text-anchor="middle" class="lbl${p.sp?" sm":""}${muted}">${nm}</text><text x="${p.x}" y="${p.y+rr+42}" text-anchor="middle" class="stx${status_==="done"||!kid?"":" off"}">${sx}</text>`;
     return g+`<title>${esc(i.name)}</title></g>`}
@@ -547,7 +554,7 @@ function circleMap(a,ctx){
     <rect x="${cx-rh*.5}" y="${cy+rh*.25}" width="${rh*.55}" height="8" fill="#6E4426"/>
     ${all?`<line x1="${cx+rh*.3}" y1="${cy+rh*.1}" x2="${cx+rh*.3}" y2="${cy-rh*.95}" stroke="#40260F" stroke-width="3.5"/><path d="M${cx+rh*.3},${cy-rh*.95} L${cx+rh*.95},${cy-rh*.72} L${cx+rh*.3},${cy-rh*.5}Z" fill="#C2923A" stroke="#7A5A1E" stroke-width="1.5"/>`:""}
     <text x="${cx}" y="${cy+rh+30}" text-anchor="middle" class="lbl" style="font-family:var(--display);font-weight:400;font-size:26px">${esc(cut(a.hubName||a.name,26))}</text></g>`;
-  L.forEach(i=>{const p=P[i.id];out+=islandSvg(i,p,r,kid?status(a,sid,i):"neutral",kid,p.y<cy-1)});
+  L.forEach(i=>{const p=P[i.id];out+=islandSvg(i,p,r,kid?status(a,sid,i):"neutral",kid,p.y<cy-1,kid&&isDone(sid,a.id,i.id)?earned(a,sid,i):starMax(a,i))});
   if(kid){const sc=Math.max(.6,r/46),to={x:cx-rh-30,y:cy+rh*.4};let from=to;
     if(ctx.from&&P[ctx.from]){const fp=P[ctx.from];from={x:fp.x+r*.3,y:fp.y+r+14}}
     out+=`<g id="kship" data-via="" data-tx="${to.x.toFixed(1)}" data-ty="${to.y.toFixed(1)}" style="transform:translate(${from.x.toFixed(1)}px,${from.y.toFixed(1)}px)">${shipSvg(0,0,sc)}</g>`}
@@ -615,7 +622,7 @@ function mapSvg(a,ctx){
     <rect x="${P.start.x-4}" y="${P.start.y-r*.2}" width="${r*.9}" height="7" fill="#6E4426"/>
     <text x="${P.start.x}" y="${P.start.y+r+26}" text-anchor="middle" class="lbl">Hafen</text></g>`;
   // Inseln
-  const islandG=(i)=>{const p=P[i.id];if(!p)return"";return islandSvg(i,p,p.sp?rs:r,stat(i),kid,p.y<mid-1||(p.sp&&p.y<mid))};
+  const islandG=(i)=>{const p=P[i.id];if(!p)return"";return islandSvg(i,p,p.sp?rs:r,stat(i),kid,p.y<mid-1||(p.sp&&p.y<mid),kid&&isDone(sid,a.id,i.id)?earned(a,sid,i):starMax(a,i))};
   a.islands.forEach(i=>out+=islandG(i));
   // Weggabelungen
   ST.forEach(st=>{if(!st.fork)return;const p=P["fork_"+st.k],ch=kid?choiceOf(sid,a.id,st.k):null,canChoose=kid&&!ch&&forkOpen(a,sid,st.k);
@@ -723,15 +730,17 @@ function render(){
   const isl=a.islands.find(i=>i.id===V.iid);if(!isl)return go({...V,s:"map"});
   if(V.s==="isl"){
     if(V.step==="sol")return solutionScreen(a,k,isl);
+    if(V.step==="tick")return tickAsk(a,k,isl);
     if(isl.type==="mixed"&&V.step!==1)return stationAsk(a,k,isl);
     if(hasCode(isl))return codeScreen(a,k,isl);
     if(isl.type==="compare")return compareScreen(a,k,isl);
+    if(isl.type==="check")return checkIsl(a,k,isl);
     return teacherIsl(a,k,isl)}
   if(V.s==="win")return winScreen(a,k,isl);
   if(V.s==="pend")return winScreen(a,k,isl,true);
 }
 
-function head(a,k,isl){return `<div class="bar"><button class="back" data-act="toNames">← Das bin ich nicht</button><button class="back" data-act="toMap">Karte · andere Insel</button><span class="sp"></span>${starsHtml(+isl.stars||0)}</div><p class="sub" style="margin:4px 0 0;font-size:21px">Ahoi, ${esc(k.name)}!</p><h2>${esc(isl.name)}</h2>`}
+function head(a,k,isl){return `<div class="bar"><button class="back" data-act="toNames">← Das bin ich nicht</button><button class="back" data-act="toMap">Karte · andere Insel</button><span class="sp"></span>${starMax(a,isl)>6?`<span class="chip"><svg viewBox="0 0 24 24" aria-hidden="true">${STAR}</svg>bis ${starMax(a,isl)}</span>`:starsHtml(starMax(a,isl))}</div><p class="sub" style="margin:4px 0 0;font-size:21px">Ahoi, ${esc(k.name)}!</p><h2>${esc(isl.name)}</h2>`}
 
 function codeScreen(a,k,isl){
   const p=IP(k.id,a.id,isl.id),code=String(isl.code||""),n=code.length;
@@ -740,13 +749,13 @@ function codeScreen(a,k,isl){
   const slot=i=>{const ch=V.val[i]||"";const c2=res?(res[i]?"ok":"bad"):(i===V.val.length?"cur":"");return `<div class="slot ${c2}">${esc(ch)}<small>${g?"":n>1?LET[i]:""}</small></div>`};
   let off=0;const slotsHtml=g?`<div class="slots grp${sz}">${g.map(x=>{const s=off;off+=x.n;return `<div class="cgroup"><div class="cglab">${esc(x.label)}</div><div class="cgrow">${Array.from({length:x.n},(_,j)=>slot(s+j).replace("<small></small>",`<small>${LET[j]}</small>`)).join("")}</div></div>`}).join("")}</div>`
     :`<div class="slots${sz}">${Array.from({length:n},(_,i)=>slot(i)).join("")}</div>`;
-  app.innerHTML=head(a,k,isl)+`<div class="lockbox">
+  app.innerHTML=(tickMode(a)!=="off"&&!res&&!p.locked?head(a,k,isl).replace('<span class="sp"></span>','<button class="back" data-act="tickAsk">Ohne Code abhaken</button><span class="sp"></span>'):head(a,k,isl))+`<div class="lockbox">
     ${a.chest!==false?`<div class="stage">${CHEST}</div>`:""}
     ${slotsHtml}
     <div class="msg ${res?"bad":""}">${res?(p.locked?`Leider gesperrt.${solMode(a)!=="off"?" Vergleiche mit der Musterlösung oder geh zu "+esc(S.teacher)+".":" Geh zu "+esc(S.teacher)+"."}`:solMode(a)!=="off"?"Die roten Felder stimmen nicht. Rechne sie nochmal oder vergleiche mit der Musterlösung.":"Die roten Felder stimmen nicht. Rechne diese Aufgaben noch einmal."):""}</div>
     ${res&&V.tips&&V.tips.length?`<ul class="tips">${V.tips.map(t=>`<li>${n>1?`<b>${esc(posLabel(isl,t.pos))})</b> `:""}Tipp: ${esc(t.text)}</li>`).join("")}</ul>`:""}
     ${res||p.locked?"":`<div class="pad">${[1,2,3,4,5,6,7,8,9].map(d=>`<button data-act="digit" data-d="${d}" type="button">${d}</button>`).join("")}<button class="wide" data-act="del" type="button" aria-label="Löschen">⌫</button><button data-act="digit" data-d="0" type="button">0</button><button class="wide" data-act="clr" type="button">Neu</button></div>`}
-    ${res||p.locked?`<div class="btnrow" style="margin-top:4px">${p.locked?"":`<button class="check" data-act="toNames">Nochmal rechnen</button>`}${solMode(a)!=="off"&&res?`<button class="check alt" data-act="useSolution">Mit Musterlösung vergleichen</button>`:""}</div>${solMode(a)!=="off"&&res&&solStars(a,isl)<(+isl.stars||0)?`<p class="note" style="font-size:16px;margin:0">Mit der Musterlösung gibt es ${solStars(a,isl)===0?"keine Sterne":solStars(a,isl)===1?"1 Stern":solStars(a,isl)+" Sterne"} statt ${+isl.stars||0}.</p>`:""}`:`<button class="check" data-act="checkCode" ${V.val.length<n?"disabled":""}>Schloss öffnen</button>`}
+    ${res||p.locked?`<div class="btnrow" style="margin-top:4px">${p.locked?"":`<button class="check" data-act="toNames">Nochmal rechnen</button>`}${solMode(a)!=="off"&&res?`<button class="check alt" data-act="useSolution">Mit Musterlösung vergleichen</button>`:""}</div>${(()=>{if(solMode(a)==="off"||!res)return"";const s=solStars(a,isl,p),m=starMax(a,isl);if(s>=m)return"";return `<p class="note" style="font-size:16px;margin:0">${perAnswer(a)?`Du hast ${s} von ${m} richtig. Mit der Musterlösung bekommst du dafür ${s===1?"1 Stern":s+" Sterne"}, mit Nochmal-Rechnen kannst du alle ${m} schaffen.`:`Mit der Musterlösung gibt es ${s===0?"keine Sterne":s===1?"1 Stern":s+" Sterne"} statt ${m}.`}</p>`})()}`:`<button class="check" data-act="checkCode" ${V.val.length<n?"disabled":""}>Schloss öffnen</button>`}
     <div class="tries">${S.maxTries>0&&!p.locked?`Versuche übrig: ${Math.max(0,S.maxTries-p.tries)}`:""}</div></div>`;
   if(V.shake){V.shake=false;requestAnimationFrame(()=>document.getElementById("chest")?.classList.add("shake"))}
   idle(p.locked?8000:90000);
@@ -766,6 +775,12 @@ function checkCode(){
   save();sfx("bad");V.shake=true;render();
 }
 function compareScreen(a,k,isl){return stationAsk(a,k,isl)}
+function tickAsk(a,k,isl){
+  const s=tickStars(a,isl),m=starMax(a,isl);
+  app.innerHTML=head(a,k,isl)+`<div class="card"><p style="font-size:24px"><b>Ohne Code abhaken?</b></p>
+    <p>Dann bekommst du ${s===0?"keine Sterne":s===1?"1 Stern":s+" Sterne"}${s<m?` statt ${m}`:""}. Mit dem Code ${s<m?"bekommst du mehr und ":""}weißt du sicher, ob alles stimmt.</p>
+    <div class="btnrow"><button class="check alt" data-act="tickNoCode">Ja, ohne Code abhaken</button><button class="check" data-act="tickBack">Doch Code eingeben</button></div></div>`;
+  idle(45000)}
 function solutionScreen(a,k,isl){
   const wrong=(V.res||[]).map((ok,j)=>ok?null:posLabel(isl,j)||"").filter(x=>x!==null),ph=isl.photos||[];
   const list=wrong.filter(Boolean).join(", ");
@@ -791,10 +806,14 @@ function stationAsk(a,k,isl){
 function cmpDone(){
   const a=adv(),k=stu(),isl=a.islands.find(i=>i.id===V.iid),p=IP(k.id,a.id,isl.id);
   p.at=Date.now();V.visit=(V.visit||0)+1;
-  if(checkEnabled(a,isl)&&Math.random()<rateFor(k.id)){p.pending=true;p.log=(p.log||[]).concat({at:p.at,cmp:1,check:1}).slice(-40);save();return go({...V,s:"pend"})}
-  p.log=(p.log||[]).concat({at:p.at,cmp:1}).slice(-40);
+  const tk=isl.type==="check"?{tick:1}:{cmp:1};
+  if(checkEnabled(a,isl)&&Math.random()<rateFor(k.id)){p.pending=true;p.log=(p.log||[]).concat({at:p.at,...tk,check:1}).slice(-40);save();return go({...V,s:"pend"})}
+  p.log=(p.log||[]).concat({at:p.at,...tk}).slice(-40);
   p.done=true;save();sfx("win");go({...V,s:"win"});
 }
+function checkIsl(a,k,isl){
+  app.innerHTML=head(a,k,isl)+`<div class="card"><p style="font-size:24px"><b>Bist du mit dieser Insel fertig?</b></p>${isl.hint?`<p class="note" style="font-size:17px">${esc(isl.hint)}</p>`:""}
+    <div class="btnrow"><button class="check" data-act="tickDone">Ja, fertig</button><button class="check alt" data-act="toMap">Noch nicht</button></div></div>`;idle(45000)}
 function teacherIsl(a,k,isl){
   app.innerHTML=head(a,k,isl)+`<div class="card"><p>Diese Insel hakt ${esc(S.teacher)} ab.</p><p>Bist du fertig? Dann tippe auf „Ich bin fertig“ und zeig deine Arbeit ${esc(S.teacher)}. Wenn ${esc(S.teacher)} abhakt, gibt es die Sterne und es geht weiter.</p>
     <div class="btnrow"><button class="check" data-act="tFertig">Ich bin fertig</button><button class="check alt" data-act="toMap">Noch nicht</button></div></div>`;idle(30000)}
@@ -810,9 +829,9 @@ function winScreen(a,k,isl,pend){
   app.innerHTML=`<div class="win win2"><div class="wl">
       ${chest?`<div class="stage">${CHEST}<div class="burst">${coins}${multi?coins.replace(/--d:(\d+)ms/g,(m,x)=>`--d:${+x+600}ms`):""}</div></div>`:""}
       ${multi?`<div class="ribbon" role="status"><span>${fahrt}</span></div><p class="note" style="font-size:18px;margin:6px 0 0">${nv===2?"Zwei":nv===3?"Drei":nv} Inseln in einer Fahrt!</p>`:""}
-      <p class="h"${pend&&!tch?' style="font-size:46px;overflow-wrap:anywhere"':""}>${pend?(tch?"Super!":"Kapitänskontrolle!"):(peek(k.id,a.id,isl.id)?.viaSolution?"Gut verglichen!":"Sehr gut!")}</p>
+      <p class="h"${pend&&!tch?' style="font-size:46px;overflow-wrap:anywhere"':""}>${pend?(tch?"Super!":"Kapitänskontrolle!"):(peek(k.id,a.id,isl.id)?.viaSolution?"Gut verglichen!":peek(k.id,a.id,isl.id)?.viaTick?"Abgehakt!":"Sehr gut!")}</p>
       <p class="n">${isCircle(a)&&!pend?(reached?"Alle Inseln geschafft!":"Zurück zur Hauptinsel!"):pend?`Zeig ${tch?"deine Arbeit":"dein Heft"} ${esc(S.teacher)}.<br><span style="font-size:21px">Danach werden deine Sterne golden und du kannst weitersegeln. Rechnen kannst du schon weiter.</span>`:reached?"Du hast das Ziel erreicht!":"Du kannst weitersegeln!"}</p>
-      <div class="stars">${Array.from({length:earned(a,k.id,isl)},(_,i)=>starSvg(!!pend,(chest?700:200)+i*250)).join("")}</div>
+      <div class="stars">${(()=>{const e=earned(a,k.id,isl);return e>6?`${starSvg(!!pend,chest?700:200)}<span style="font-size:56px;font-weight:900;align-self:center;color:var(--wood-d)">× ${e}</span>`:Array.from({length:e},(_,i)=>starSvg(!!pend,(chest?700:200)+i*250)).join("")})()}</div>
       <p class="n" style="margin-top:16px;font-size:20px">${esc(k.name)} · ${esc(isl.name)} · Sterne: ${kidStars(a,k.id)} von ${maxStars(a)}${pend?` <span style="white-space:nowrap">(+${earned(a,k.id,isl)} nach der Kontrolle)</span>`:""}</p>
       ${(()=>{if(pend)return `<div class="btnrow"><button class="check" data-act="toNames">Okay</button></div>`;
         if(isCircle(a))return `<div class="btnrow"><button class="check" data-act="toMap">Noch eine Insel?</button><button class="check alt" data-act="toNames">Fertig</button></div>`;const n=nextStep(a,k.id);
@@ -830,7 +849,7 @@ function winScreen(a,k,isl,pend){
 function forkScreen(a,k){
   const ST=stagesOf(a),st=ST[(V.stage||1)-1]||ST[0],sel=V.pick||0;
   const card=(L,n,name)=>`<button class="way" aria-pressed="${sel===n}" data-act="pickWay" data-n="${n}"><span class="t">${esc(name)}</span>
-    <span>${sumStars(L)} Sterne · ${L.length} ${L.length===1?"Insel":"Inseln"}</span><ul>${L.map(i=>`<li>${esc(i.name)}</li>`).join("")}</ul></button>`;
+    <span>${sumStars(L,a)} Sterne · ${L.length} ${L.length===1?"Insel":"Inseln"}</span><ul>${L.map(i=>`<li>${esc(i.name)}</li>`).join("")}</ul></button>`;
   app.innerHTML=`<div class="bar"><button class="back" data-act="toMap">← Zur Karte</button></div><h2>${ST.length>1?`Etappe ${st.k}: `:""}Wähle deinen Weg</h2>
     <p class="sub">Du fährst danach nur diesen Weg. Wechseln kann nur ${esc(S.teacher)}.</p>
     <div class="ways">${card(st.L1,1,a.b1||"Weg 1")}${card(st.L2,2,a.b2||"Weg 2")}</div>
@@ -887,9 +906,18 @@ const ACT={
   cmpStart:()=>{V.step=1;render()},
   cmpYes:()=>{const isl=adv().islands.find(i=>i.id===V.iid);if(isl&&isl.type==="mixed"){V.step=1;V.val="";V.res=null;return render()}cmpDone()},
   cmpLater:()=>{V.step="later";render()},
+  tickDone:()=>cmpDone(),
   useSolution:()=>{V.step="sol";render()},
+  tickAsk:()=>{V.step="tick";render()},
+  tickBack:()=>{const isl=adv().islands.find(i=>i.id===V.iid);V.step=isl&&isl.type==="mixed"?1:0;render()},
+  tickNoCode:()=>{const a=adv(),k=stu(),isl=a.islands.find(i=>i.id===V.iid),p=IP(k.id,a.id,isl.id);
+    p.at=Date.now();p.viaTick=true;p.stars=tickStars(a,isl);V.visit=(V.visit||0)+1;
+    const chk=isl.check!=="off"&&Math.random()<rateFor(k.id);
+    p.log=(p.log||[]).concat({at:p.at,tick:1,nocode:1,check:chk?1:0}).slice(-40);
+    if(chk){p.pending=true;save();return go({...V,s:"pend",step:0})}
+    p.done=true;save();sfx("win");go({...V,s:"win",step:0})},
   solDone:()=>{const a=adv(),k=stu(),isl=a.islands.find(i=>i.id===V.iid),p=IP(k.id,a.id,isl.id);
-    p.at=Date.now();p.viaSolution=true;p.stars=solStars(a,isl);p.locked=false;V.visit=(V.visit||0)+1;
+    p.at=Date.now();p.viaSolution=true;p.stars=solStars(a,isl,p);p.locked=false;V.visit=(V.visit||0)+1;
     const chk=isl.check!=="off"&&Math.random()<rateFor(k.id);
     p.log=(p.log||[]).concat({at:p.at,sol:1,check:chk?1:0}).slice(-40);
     if(chk){p.pending=true;save();return go({...V,s:"pend",step:0})}
@@ -951,7 +979,7 @@ function tOverview(){
     const when=p.at?`<span class="note" style="display:block;font-size:12px;line-height:1.1">${fmtTime(p.at)}</span>`:"";
     const wt=wrongTimes(p),wlast=wt.length?wt[wt.length-1]:0,wtitle=wt.length?` title="Falsche Versuche: ${wt.map(fmtTime).join(", ")}"`:"";
     const wwhen=wlast?`<span class="note" style="display:block;font-size:12px;line-height:1.1;color:#9A6A12">✗ ${wt.length>1?"zuletzt ":""}${fmtTime(wlast)}</span>`:"";
-    if(p.done)return `<button class="c-ok" data-act="cellInfo" data-k="${k}"${wtitle}>✓${p.viaSolution?'<span class="note" title="über Musterlösung"> M</span>':""}${p.tries?`<span class="note"> ${p.tries}✗</span>`:""}${when}</button>`;
+    if(p.done)return `<button class="c-ok" data-act="cellInfo" data-k="${k}"${wtitle}>✓${p.viaSolution?'<span class="note" title="über Musterlösung"> M</span>':""}${p.viaTick?'<span class="note" title="ohne Code abgehakt"> A</span>':""}${p.tries?`<span class="note"> ${p.tries}✗</span>`:""}${when}</button>`;
     if(p.pending)return `<button class="mini ok" data-act="approveQuick" data-k="${k}">Heft ok</button><button class="mini" data-act="cellInfo" data-k="${k}">…</button>${when}`;
     if(status(a,sid,i)==="closed")return `<span class="note">·</span>`;
     if(p.locked)return `<button class="c-lock" data-act="cellInfo" data-k="${k}"${wtitle}>gesperrt${wwhen}</button>`;
@@ -967,7 +995,7 @@ function tOverview(){
   return h+`${pend?`<div class="infobar"><b>Kapitänskontrolle:</b> ${pend} ${pend===1?"Kind wartet":"Kinder warten"} auf dein „Heft ok“.</div>`:""}
   <div class="panel"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(c.name)} · ${esc(a.name)}: ${classSum(a,c)}${a.goal!==false?` von ${classGoal(a,c)}`:""} Sternen</h3>
     <div class="row"><button class="btn" data-act="toBeamer">Klassenkarte zeigen</button><button class="btn" data-act="exp">Als Tabelle sichern</button></div></div>
-  <p class="note">Unter den Häkchen steht, wann die Insel geschafft wurde, in Orange mit ✗ der letzte falsche Versuch. „M“ heißt: über die Musterlösung geschafft. Tippe auf ein Feld, um alle Versuche mit Uhrzeit zu sehen. Dort kannst du auch abhaken, freischalten oder zurücksetzen. Jede Änderung lässt sich danach rückgängig machen.</p>
+  <p class="note">Unter den Häkchen steht, wann die Insel geschafft wurde, in Orange mit ✗ der letzte falsche Versuch. „M“ heißt: über die Musterlösung geschafft, „A“: ohne Code abgehakt. Tippe auf ein Feld, um alle Versuche mit Uhrzeit zu sehen. Dort kannst du auch abhaken, freischalten oder zurücksetzen. Jede Änderung lässt sich danach rückgängig machen.</p>
   <div class="tw"><table><thead>${row1}${row2}${row3}</thead>
   <tbody>${st.map(k=>`<tr><td>${esc(k.name)}${goalReached(a,k.id)?' <span class="c-ok" title="Ziel erreicht">⚑</span>':""} <button class="note" data-act="kidInfo" data-k="${k.id}" title="Zurücksetzen" aria-label="${esc(k.name)}: Abenteuer zurücksetzen">↺</button></td>
     ${cols.map(x=>{if(x.i)return `<td>${cell(k.id,x.i)}</td>`;const ch=choiceOf(k.id,a.id,x.way);return `<td>${ch?`<button data-act="wayInfo" data-k="${k.id}|${x.way}" title="Weg">${ch}</button>`:'<span class="note">–</span>'}</td>`}).join("")}
@@ -978,6 +1006,7 @@ function tOverview(){
 function attemptsHtml(i,p){
   const n=String(i.code||"").length,L=LET;
   if(p.log&&p.log.length)return p.log.slice().reverse().map(e=>{
+    if(e.tick)return `<div class="err-row"><b>${fmtTimeLong(e.at)}</b><span>${e.nocode?"ohne Code abgehakt":"selbst abgehakt"}${e.check?" · Kapitänskontrolle":""}</span></div>`;
     if(e.sol)return `<div class="err-row"><b>${fmtTimeLong(e.at)}</b><span>Musterlösung gewählt${e.check?" · Kapitänskontrolle":""}</span></div>`;
     if(e.cmp)return `<div class="err-row"><b>${fmtTimeLong(e.at)}</b><span>fertig verglichen${e.check?" · Kapitänskontrolle":""}</span></div>`;
     const digits=[...String(e.v)].map((d,j)=>`<span style="display:inline-block;min-width:18px;text-align:center;font-weight:900;color:${String(i.code)[j]===d?"var(--ok)":"var(--bad)"}">${esc(d)}</span>`).join("");
@@ -1015,9 +1044,9 @@ function errorPanel(a,c){
 function tSolutions(){
   if(!S.adventures.length)return `<div class="empty">Noch kein Abenteuer.</div>`;
   if(!S.adventures.find(a=>a.id===T.sol))T.sol=S.adventures[0].id;const a=S.adventures.find(x=>x.id===T.sol),multi=stagesOf(a).length>1;
-  const SECN={route:"Grundlagen",wp1:a.b1||"Weg 1",wp2:a.b2||"Weg 2",sprint:"Sprinter"},TYP={code:"Code-Insel",compare:"Vergleichs-Insel",teacher:"Lehrkraft-Insel",mixed:"Gemischte Insel"};
+  const SECN={route:"Grundlagen",wp1:a.b1||"Weg 1",wp2:a.b2||"Weg 2",sprint:"Sprinter"},TYP={code:"Code-Insel",compare:"Vergleichs-Insel",teacher:"Lehrkraft-Insel",mixed:"Gemischte Insel",check:"Abhaken-Insel"};
   const card=i=>{const c=String(i.code||""),w=trapWarnings(i);
-    return `<div class="panel sol"><h3>${esc(i.name)} ${multi?`<span class="tag">Etappe ${stageOf(i)}</span>`:""}<span class="tag">${esc(SECN[i.sec])}</span><span class="tag">${TYP[i.type]}</span><span class="tag">${"★".repeat(+i.stars||0)}</span></h3>
+    return `<div class="panel sol"><h3>${esc(i.name)} ${multi?`<span class="tag">Etappe ${stageOf(i)}</span>`:""}<span class="tag">${esc(SECN[i.sec])}</span><span class="tag">${TYP[i.type]}</span><span class="tag">${starText(starMax(a,i))}${perAnswer(a)&&hasCode(i)?" (1 pro Antwort)":""}</span></h3>
     ${hasCode(i)?(c?(()=>{const g=groupsOf(i);if(!g)return `<div class="codeview">${[...c].map((d,k)=>`<span>${c.length>1?`<small>${LET[k]}</small>`:""}${d}</span>`).join("")}</div>`;let o=0;
       return `<div class="row" style="gap:14px;align-items:flex-start">${g.map(x=>{const s=o;o+=x.n;return `<div><div class="note" style="font-weight:900">${esc(x.label)}</div><div class="codeview">${[...c.slice(s,s+x.n)].map((d,k)=>`<span><small>${LET[k]}</small>${d}</span>`).join("")}</div></div>`}).join("")}</div>`})():`<p class="c-lock">Code fehlt.</p>`):""}
     ${i.type==="mixed"?`<p class="note" style="font-size:15px">Vergleichsteil an der Lösungsstation: <b>${esc(i.cmpText||"")}</b></p>`:""}
@@ -1039,7 +1068,7 @@ function importPanel(mode){
       ${p.layout==="circle"?`<p><b>Kartenform: Kreis.</b> Alle Inseln liegen rund um die Hauptinsel und sind frei wählbar.</p>`:""}
       ${p.layout!=="circle"&&p.stageNames.length>1?`<p><b>${p.stageNames.length} Etappen erkannt:</b> ${p.stageNames.map((n,i)=>esc(n||"Etappe "+(i+1))).join(" · ")}. Jede weitere Etappe öffnet sich erst, wenn du sie in der Übersicht freigibst.</p>`:""}
       ${p.islands.length?`<p><b>${p.islands.length} ${p.islands.length===1?"Insel":"Inseln"} erkannt:</b></p><ul>${p.islands.map(i=>{const w=trapWarnings(i);
-        return `<li>${p.stageNames.length>1?`E${i.stage} · `:""}${esc(i.name)} · ${i.type==="code"?`Code ${esc(codeText(i)||"?")}`:i.type==="mixed"?`Code ${esc(codeText(i)||"?")} + Vergleich ${esc(i.cmpText||"")}`:i.type==="compare"?"Vergleich":"Lehrkraft"} · ${i.stars} ★${i.traps.length?` · ${i.traps.length} ${i.traps.length===1?"Falle":"Fallen"}`:""}${i.sec!=="route"?` · ${({wp1:"Wahlpflicht 1",wp2:"Wahlpflicht 2",sprint:"Sprinter"})[i.sec]}`:""}${w.length?` <span class="bad">(${w.map(esc).join(", ")})</span>`:""}</li>`}).join("")}</ul>`:`<p class="bad">Keine INSEL-Zeile gefunden.</p>`}
+        return `<li>${p.stageNames.length>1?`E${i.stage} · `:""}${esc(i.name)} · ${i.type==="code"?`Code ${esc(codeText(i)||"?")}`:i.type==="mixed"?`Code ${esc(codeText(i)||"?")} + Vergleich ${esc(i.cmpText||"")}`:i.type==="compare"?"Vergleich":i.type==="check"?"Abhaken":"Lehrkraft"} · ${i.stars} ★${i.traps.length?` · ${i.traps.length} ${i.traps.length===1?"Falle":"Fallen"}`:""}${i.sec!=="route"?` · ${({wp1:"Wahlpflicht 1",wp2:"Wahlpflicht 2",sprint:"Sprinter"})[i.sec]}`:""}${w.length?` <span class="bad">(${w.map(esc).join(", ")})</span>`:""}</li>`}).join("")}</ul>`:`<p class="bad">Keine INSEL-Zeile gefunden.</p>`}
       ${p.errors.length?`<ul class="bad">${p.errors.map(e=>`<li>${esc(e)}</li>`).join("")}</ul>`:""}
       ${p.islands.length?`<button class="btn pri" data-act="impGo">${mode==="new"?"Abenteuer anlegen":"Inseln hinzufügen"}</button>`:""}</div>`}
   return `<div class="panel"><h3>${mode==="new"?"Abenteuer aus Import-Text anlegen":"Inseln aus Import-Text hinzufügen"}</h3>
@@ -1077,13 +1106,14 @@ function tEdit(){
         <p class="note">Eine Falle pro Zeile: Teilaufgabe${groupsOf(i)?" mit Gruppe (z. B. Nr. 2 b)":""}, Ziffer der Falle, =, kurzer Tipp. Tippt ein Kind diese Ziffer, sieht es den Tipp.</p></details>${i.type==="mixed"?photoBlock(i):""}`}
     if(i.type==="compare"){ext=`<div class="ext"><input type="text" data-if="hint" data-id="${i.id}" value="${esc(i.hint)}" placeholder="Zusätzlicher Hinweis (freiwillig)" aria-label="Hinweis zur Lösung"></div>`;
       traps=photoBlock(i)}
+    if(i.type==="check")ext=`<div class="ext"><input type="text" data-if="hint" data-id="${i.id}" value="${esc(i.hint)}" placeholder="Hinweis für die Kinder (freiwillig)" aria-label="Hinweis"></div>`;
     if(i.type==="teacher")ext=`<span class="note">Kinder können hier nichts eingeben. Du hakst in der Übersicht ab, z. B. für Plakat, Zeichnung oder Vortrag.</span>`;
     const after=i.sec==="sprint"&&s&&s.fork?`<p class="note" style="grid-column:1/-1;margin:0">Zweigt nach der Zusammenführung ab und öffnet sich, sobald eine Wahlpflicht-Insel geschafft ist.</p>`:i.sec==="sprint"?`<label class="note" style="display:flex;gap:6px;align-items:center;grid-column:1/-1">erreichbar ab <select data-if="after" data-id="${i.id}"><option value="">Start</option>${s.R.map(r=>`<option value="${r.id}" ${i.after===r.id?"selected":""}>nach ${esc(r.name)}</option>`).join("")}</select></label>`:"";
     const chk=i.type==="teacher"?"":`<label class="note" style="grid-column:1/-1;display:flex;gap:6px;align-items:center;flex-wrap:wrap">Kapitänskontrolle: <select data-if="check" data-id="${i.id}" aria-label="Kapitänskontrolle für diese Insel">
       <option value="" ${!i.check?"selected":""}>wie im Abenteuer (${i.type==="code"?(a.codeCheck?"an":"aus"):"an"})</option><option value="on" ${i.check==="on"?"selected":""}>an</option><option value="off" ${i.check==="off"?"selected":""}>aus</option></select></label>`;
     return `<div class="isl-row"><input type="text" data-if="name" data-id="${i.id}" value="${esc(i.name)}" aria-label="Name der Insel">
-      <select data-if="type" data-id="${i.id}" aria-label="Art"><option value="code" ${i.type==="code"?"selected":""}>Code-Insel</option><option value="compare" ${i.type==="compare"?"selected":""}>Vergleichs-Insel</option><option value="mixed" ${i.type==="mixed"?"selected":""}>Gemischt (Code + Vergleich)</option><option value="teacher" ${i.type==="teacher"?"selected":""}>Lehrkraft-Insel</option></select>
-      <select data-if="stars" data-id="${i.id}" aria-label="Sterne">${[1,2,3,4,5].map(n=>`<option value="${n}" ${+i.stars===n?"selected":""}>${n} ★</option>`).join("")}</select>
+      <select data-if="type" data-id="${i.id}" aria-label="Art"><option value="code" ${i.type==="code"?"selected":""}>Code-Insel</option><option value="compare" ${i.type==="compare"?"selected":""}>Vergleichs-Insel</option><option value="mixed" ${i.type==="mixed"?"selected":""}>Gemischt (Code + Vergleich)</option><option value="check" ${i.type==="check"?"selected":""}>Abhaken (ohne Code)</option><option value="teacher" ${i.type==="teacher"?"selected":""}>Lehrkraft-Insel</option></select>
+      ${perAnswer(a)&&hasCode(i)?`<span class="note" title="Ein Stern pro richtiger Antwort">bis ${starMax(a,i)} ★</span>`:`<select data-if="stars" data-id="${i.id}" aria-label="Sterne">${[1,2,3,4,5].map(n=>`<option value="${n}" ${+i.stars===n?"selected":""}>${n} ★</option>`).join("")}</select>`}
       ${ext}<div class="ctl"><button class="btn sm" data-act="mvIsl" data-id="${i.id}" data-d="-1" ${k===0?"disabled":""} aria-label="Nach oben">↑</button><button class="btn sm" data-act="mvIsl" data-id="${i.id}" data-d="1" ${k===list.length-1?"disabled":""} aria-label="Nach unten">↓</button><button class="btn sm warn" data-act="delIsl" data-id="${i.id}" aria-label="Insel löschen">✕</button></div>${after}${chk}${traps}</div>`};
   const sec=(st,key,title,note,cls)=>{const L=a.islands.filter(i=>i.sec===key&&stageOf(i)===st.k);return `<div class="sec ${cls||""}"><h4>${title}</h4>${note?`<p class="note" style="margin:-4px 0 6px">${note}</p>`:""}
     ${L.map(i=>row(i,L)).join("")}<div class="row" style="margin-top:8px"><button class="btn sm" data-act="addIsl" data-sec="${key}" data-st="${st.k}">+ Insel</button></div></div>`};
@@ -1104,6 +1134,8 @@ function tEdit(){
     <div class="row" style="margin-top:10px;gap:18px">
       <label class="cb"><input type="checkbox" data-af="active" ${a.active?"checked":""}> aktiv (Kinder sehen es)</label>
       <label class="cb"><input type="checkbox" data-af="direct" ${a.direct!==false?"checked":""}> Nach dem Namen direkt zum Zahlenschloss der nächsten Insel</label>
+      <label class="note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:16px;color:var(--ink)">Sterne bei Code-Inseln <select data-af="starMode" aria-label="Sterne bei Code-Inseln"><option value="fixed" ${!perAnswer(a)?"selected":""}>feste Anzahl pro Insel</option><option value="perAnswer" ${perAnswer(a)?"selected":""}>ein Stern pro richtiger Antwort</option></select></label>
+      <label class="note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:16px;color:var(--ink)">Kinder dürfen Code-Inseln ohne Code abhaken <select data-af="tickMode" aria-label="Ohne Code abhaken"><option value="one" ${tickMode(a)==="one"?"selected":""}>ja, 1 Stern</option><option value="zero" ${tickMode(a)==="zero"?"selected":""}>ja, ohne Sterne</option><option value="full" ${tickMode(a)==="full"?"selected":""}>ja, volle Sterne</option><option value="off" ${tickMode(a)==="off"?"selected":""}>nein</option></select></label>
       <label class="note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:16px;color:var(--ink)">Nach falschem Code: Musterlösung anbieten <select data-af="solMode" aria-label="Musterlösung nach falschem Code">
         <option value="minus1" ${solMode(a)==="minus1"?"selected":""}>ja, einen Stern weniger</option><option value="full" ${solMode(a)==="full"?"selected":""}>ja, volle Sterne</option><option value="zero" ${solMode(a)==="zero"?"selected":""}>ja, ohne Sterne</option><option value="off" ${solMode(a)==="off"?"selected":""}>nein</option></select></label>
       <label class="cb"><input type="checkbox" data-af="codeCheck" ${a.codeCheck?"checked":""}> Kapitänskontrolle auch bei Code-Inseln</label>
@@ -1121,7 +1153,7 @@ function tEdit(){
     ${ST.map(stageBox).join("")}
     <div class="row" style="margin-top:14px"><button class="btn" data-act="addStage">+ Etappe hinzufügen</button>
       <span class="note">Etappen sind Abschnitte nacheinander, jede mit eigenen Grundlagen, Gabelung und Sprintern. Eine Etappe geht erst auf, wenn die vorige geschafft ist.</span></div>
-    <p class="note" style="margin-top:12px"><b>Code-Insel:</b> Kinder tippen den Code von der Schatzkarte. <b>Vergleichs-Insel:</b> Kinder vergleichen an der Lösungsstation und bestätigen am iPad „verglichen“. <b>Gemischt:</b> erst Frage nach der Lösungsstation, dann Code für den Rest. <b>Lehrkraft-Insel:</b> Nur du hakst ab. Alle Codes und Fotos auf einen Blick findest du unter „Lösungen“.</p></div>`}
+    <p class="note" style="margin-top:12px"><b>Code-Insel:</b> Kinder tippen den Code von der Schatzkarte. <b>Vergleichs-Insel:</b> Kinder vergleichen an der Lösungsstation und bestätigen am iPad „verglichen“. <b>Gemischt:</b> erst Frage nach der Lösungsstation, dann Code für den Rest. <b>Abhaken:</b> Kinder tippen nur „Ja, fertig“. <b>Lehrkraft-Insel:</b> Nur du hakst ab. Alle Codes und Fotos auf einen Blick findest du unter „Lösungen“.</p></div>`}
   ${importPanel("add")}
   <div class="panel"><h3>So sieht die Karte aus</h3><div class="map" id="preview">${mapSvg(a,{mode:"preview"})}</div></div>`;
 }
@@ -1204,11 +1236,11 @@ app.addEventListener("change",async e=>{
   const a=S.adventures.find(x=>x.id===T.edit);if(!a||V.s!=="teacher")return;
   if(t.dataset.af){const f=t.dataset.af;a[f]=t.type==="checkbox"?t.checked:f==="goalPerKid"?(parseInt(t.value,10)||0):t.value.trim();save();
     if(f==="layout"&&a.layout==="circle"){a.islands.forEach(i=>{i.sec="route";i.stage=1});a.stageNames=[];save();toast("Alle Inseln liegen jetzt im Kreis.")}
-    if(f==="b1"||f==="b2"||f==="goal"||f==="codeCheck"||f==="layout")return render();refreshPreview(a);return}
+    if(f==="b1"||f==="b2"||f==="goal"||f==="codeCheck"||f==="layout"||f==="starMode")return render();refreshPreview(a);return}
   if(t.dataset.sn){const k=+t.dataset.sn;a.stageNames=a.stageNames||[];while(a.stageNames.length<k)a.stageNames.push("");a.stageNames[k-1]=t.value.trim();save();refreshPreview(a);return}
   if(t.dataset.acl){const id=t.dataset.acl;a.classIds=t.checked?[...new Set([...a.classIds,id])]:a.classIds.filter(x=>x!==id);save();refreshPreview(a);return}
   if(t.dataset.if){const i=a.islands.find(x=>x.id===t.dataset.id);if(!i)return;const f=t.dataset.if;
-    if(f==="codeg"){const r=parseCodeText(t.value);if(r.error){toast(r.error);return}i.code=r.code;i.groups=r.groups;t.classList.toggle("miss",!i.code);save();refreshPreview(a);return}
+    if(f==="codeg"){const r=parseCodeText(t.value);if(r.error){toast(r.error);return}i.code=r.code;i.groups=r.groups;t.classList.toggle("miss",!i.code);save();if(perAnswer(a))return render();refreshPreview(a);return}
     if(f==="showPhoto"){i.showPhoto=t.checked;save();return render()}
     if(f==="traps"){const lines=t.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);const ok=lines.map(l=>parseTrapFor(i,l));
       i.traps=ok.filter(Boolean);save();if(ok.some(x=>!x))toast("Eine Zeile verstehe ich nicht. Bitte so: c 7 = Übertrag vergessen");return}
@@ -1228,7 +1260,7 @@ const TACT={
   delPh:(d,b)=>{if(!confirmInline(b,"?"))return;const isl=S.adventures.flatMap(a=>a.islands).find(i=>i.id===d.isl);if(isl)isl.photos=isl.photos.filter(x=>x!==d.id);save();gcPhotos();render()},
   impCheck:d=>{const text=cleanImport(getEl("imp-"+d.mode).value);T.imp={mode:d.mode,text,parsed:parseImport(text)};render()},
   impGo:()=>{const r=T.imp;if(!r)return;const p=r.parsed;let a;
-    if(r.mode==="new"){a={id:uid(),name:p.name||"Importiertes Abenteuer",classIds:T.cls?[T.cls]:[],active:true,seq:false,forkAfterBase:true,b1:p.b1||"Wahlpflicht 1",b2:p.b2||"Wahlpflicht 2",goalPerKid:0,goalText:p.goalText||"",islands:[],stageNames:p.layout==="circle"?[]:p.stageNames.slice(),gate:p.layout!=="circle"&&p.stageNames.length>1,layout:p.layout||"route",hubName:p.hubName||""};if(p.layout==="circle")p.islands.forEach(i=>{i.sec="route";i.stage=1});S.adventures.unshift(a)}
+    if(r.mode==="new"){a={id:uid(),name:p.name||"Importiertes Abenteuer",classIds:T.cls?[T.cls]:[],active:true,seq:false,forkAfterBase:true,b1:p.b1||"Wahlpflicht 1",b2:p.b2||"Wahlpflicht 2",goalPerKid:0,goalText:p.goalText||"",islands:[],stageNames:p.layout==="circle"?[]:p.stageNames.slice(),gate:p.layout!=="circle"&&p.stageNames.length>1,layout:p.layout||"route",hubName:p.hubName||"",starMode:p.starMode||"fixed"};if(p.layout==="circle")p.islands.forEach(i=>{i.sec="route";i.stage=1});S.adventures.unshift(a)}
     else{a=S.adventures.find(x=>x.id===T.edit);if(!a)return;a.stageNames=a.stageNames||[];p.stageNames.forEach((n,i)=>{if(n&&!a.stageNames[i])a.stageNames[i]=n});if(p.b1)a.b1=p.b1;if(p.b2)a.b2=p.b2;if(p.goalText&&!a.goalText)a.goalText=p.goalText}
     a.islands.push(...p.islands);
     p.islands.forEach(i=>{if(i._after){const t=a.islands.find(x=>x.sec==="route"&&stageOf(x)===stageOf(i)&&x.name.toLowerCase()===i._after.toLowerCase())||a.islands.find(x=>x.sec==="route"&&x.name.toLowerCase()===i._after.toLowerCase());i.after=t?t.id:""}delete i._after});
@@ -1251,7 +1283,7 @@ const TACT={
       if(op==="reject"){p.pending=false;p.done=false;lab="nochmal machen lassen"}
       if(op==="tick"){p.done=true;p.pending=false;p.at=Date.now();p.byTeacher=true;lab="abgehakt"}
       if(op==="resetTries"){lab=p.locked?"entsperrt":"Fehlversuche zurückgesetzt";p.tries=0;p.locked=false}
-      if(op==="resetIsl"){Object.assign(p,{done:false,pending:false,tries:0,locked:false,viaSolution:false,stars:null});lab="Insel zurückgesetzt"}
+      if(op==="resetIsl"){Object.assign(p,{done:false,pending:false,tries:0,locked:false,viaSolution:false,viaTick:false,stars:null});lab="Insel zurückgesetzt"}
       lab+=" ("+(isl?isl.name:"")+")"}
     if(op==="resetKid"){if(S.progress[sh.sid])delete S.progress[sh.sid][a.id];lab="ganzes Abenteuer zurückgesetzt"}
     if(op==="unchoose"){setChoice(sh.sid,a.id,sh.k,null);lab="Wahl an der Gabelung gelöscht"}
@@ -1336,7 +1368,7 @@ async function exportCsv(){
   const q=v=>`"${String(v).replace(/"/g,'""')}"`;
   const lines=[["Name",...cols.map(i=>(ST.length>1?`E${stageOf(i)} `:"")+i.name),...forks.map(s=>ST.length>1?`Weg Etappe ${s.k}`:"Weg"),"Sterne"].map(q).join(";")];
   [...c.students].sort((x,y)=>x.name.localeCompare(y.name,"de")).forEach(k=>{
-    lines.push([k.name,...cols.map(i=>{const p=peek(k.id,a.id,i.id);return p?.done?("geschafft"+(p.viaSolution?" (Musterlösung)":"")+(p.at?" "+fmtTimeLong(p.at):"")):p?.pending?("Kontrolle offen"+(p.at?" "+fmtTimeLong(p.at):"")):p?.locked?("gesperrt"+wrongNote(p)):p?.tries?(p.tries+" Fehlversuche"+wrongNote(p)):""}),
+    lines.push([k.name,...cols.map(i=>{const p=peek(k.id,a.id,i.id);return p?.done?("geschafft"+(p.viaSolution?" (Musterlösung)":"")+(p.viaTick?" (ohne Code abgehakt)":"")+(p.at?" "+fmtTimeLong(p.at):"")):p?.pending?("Kontrolle offen"+(p.at?" "+fmtTimeLong(p.at):"")):p?.locked?("gesperrt"+wrongNote(p)):p?.tries?(p.tries+" Fehlversuche"+wrongNote(p)):""}),
       ...forks.map(s=>{const ch=choiceOf(k.id,a.id,s.k);return ch?(ch===1?a.b1:a.b2):""}),kidStars(a,k.id)].map(q).join(";"))});
   await saveFile(`Kapitaens-Karte_${c.name}_${a.name}.csv`.replace(/[\\/:*?"<>|]/g,"-"),"﻿"+lines.join("\r\n"),getEl("em"));
 }
@@ -1366,7 +1398,7 @@ if("serviceWorker" in navigator){
   navigator.serviceWorker.addEventListener("controllerchange",()=>{if(hadController)window.__updateReady=true});
   window.addEventListener("load",()=>{navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
     document.addEventListener("visibilitychange",()=>{if(!document.hidden)reg.update().catch(()=>{})})}).catch(()=>{})})}
-window.APP_VERSION="20261130-1947";
+window.APP_VERSION="20261201-0648";
 </script>
 </body>
 </html>
